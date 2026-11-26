@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Island Hopper — a flight game</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0b1020;
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif; }
+  #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  #status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .hidden { display: none !important; }
+  /* ---- HUD: glowing instruments on a dark panel ---- */
+  #hud { position: fixed; inset: 0; pointer-events: none; color: #eaf6ff; z-index: 5; }
+  #hud-top { position: absolute; top: 0; left: 0; right: 0; display: flex; justify-content: space-between;
+    align-items: flex-start; padding: 12px 18px; font-weight: 700; letter-spacing: 0.08em;
+    text-shadow: 0 0 12px rgba(125, 249, 255, 0.65); font-size: 17px; }
+  #hud-top .mid { text-align: center; }
+  #hud-mission { font-size: 20px; color: #7df9ff; }
+  #hud-rings { font-size: 17px; color: #ffb52e; margin-top: 2px; }
+  #hud-message { position: absolute; top: 74px; left: 50%; transform: translateX(-50%);
+    font-size: 18px; font-weight: 700; color: #ffd76a; text-shadow: 0 0 14px rgba(255, 183, 46, 0.7);
+    background: rgba(8, 14, 26, 0.55); padding: 6px 16px; border-radius: 6px; white-space: nowrap; }
+  #hud-stall { position: absolute; top: 118px; left: 50%; transform: translateX(-50%);
+    font-size: 22px; font-weight: 800; color: #ff5a4e; letter-spacing: 0.12em;
+    text-shadow: 0 0 16px rgba(255, 90, 78, 0.9); }
+  #hud-panel { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%);
+    display: flex; gap: 10px; background: rgba(8, 14, 26, 0.78); border: 1px solid rgba(125, 249, 255, 0.35);
+    border-radius: 10px; padding: 10px 14px; box-shadow: 0 0 24px rgba(125, 249, 255, 0.18); }
+  .gauge { min-width: 108px; text-align: center; }
+  .gauge .label { font-size: 11px; letter-spacing: 0.22em; color: #8fb8d8; font-weight: 700; }
+  .gauge .value { font-size: 24px; font-weight: 800; color: #eaf6ff; font-variant-numeric: tabular-nums;
+    text-shadow: 0 0 12px rgba(125, 249, 255, 0.6); line-height: 1.15; }
+  .gauge .sub { font-size: 12px; color: #8fb8d8; }
+  .fuel-track { width: 150px; height: 12px; background: rgba(255, 255, 255, 0.14); border-radius: 6px;
+    margin: 6px auto 2px; overflow: hidden; }
+  .fuel-fill { height: 100%; width: 100%; background: linear-gradient(90deg, #37d67a, #7df9ff); transition: width 0.2s; }
+  .fuel-fill.low { background: linear-gradient(90deg, #ff5a4e, #ffb52e); }
+  /* ---- Screens ---- */
+  .screen { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center;
+    justify-content: center; text-align: center; color: #eaf6ff; z-index: 10;
+    background: linear-gradient(180deg, rgba(6, 10, 22, 0.25), rgba(6, 10, 22, 0.72)); }
+  .screen h1 { font-size: 64px; margin: 0; letter-spacing: 0.14em; color: #fff;
+    text-shadow: 0 0 28px rgba(125, 249, 255, 0.8), 0 4px 0 rgba(0,0,0,0.35); }
+  .screen h2 { font-size: 22px; margin: 10px 0 0; color: #ffd76a; letter-spacing: 0.06em;
+    text-shadow: 0 0 14px rgba(255, 183, 46, 0.7); }
+  .screen p { font-size: 17px; line-height: 1.55; max-width: 620px; margin: 18px 0 0; color: #d7e9f5; }
+  .screen .keys { font-size: 15px; color: #9fc6dd; margin-top: 14px; }
+  .screen .keys b { color: #eaf6ff; }
+  .screen .big { font-size: 20px; font-weight: 700; color: #7df9ff; margin-top: 16px; }
+  .missions { margin-top: 18px; text-align: left; font-size: 16px; line-height: 1.9; color: #d7e9f5; }
+  .missions b { color: #ffb52e; }
+  #title-best { margin-top: 12px; font-size: 16px; color: #7df9ff; font-weight: 700; }
+</style>
+</head>
+<body>
+<canvas id="game" aria-label="Island Hopper: fly a propeller plane through glowing rings and land on the island runway"></canvas>
+<p id="status" role="status" aria-live="polite"></p>
+
+<div id="hud" class="hidden">
+  <div id="hud-top">
+    <div><span id="hud-score">SCORE 0</span><br><span id="hud-lives" style="color:#ff8a80">♥♥♥</span></div>
+    <div class="mid"><div id="hud-mission">ISLAND HOPPER</div><div id="hud-rings">RING 0/5</div></div>
+    <div style="text-align:right"><span id="hud-timer"></span><br><span style="color:#8fb8d8;font-size:13px">ISLAND HOPPER</span></div>
+  </div>
+  <div id="hud-message"></div>
+  <div id="hud-stall">⚠ STALL — NOSE DOWN, ADD THROTTLE</div>
+  <div id="hud-panel">
+    <div class="gauge"><div class="label">ALTITUDE</div><div class="value" id="hud-alt">0 FT</div><div class="sub">above sea level</div></div>
+    <div class="gauge"><div class="label">AIRSPEED</div><div class="value" id="hud-speed">0 KT</div><div class="sub">knots</div></div>
+    <div class="gauge"><div class="label">HEADING</div><div class="value" id="hud-heading">000° N</div><div class="sub">compass</div></div>
+    <div class="gauge"><div class="label">FUEL</div><div class="fuel-track"><div class="fuel-fill" id="hud-fuel-bar"></div></div><div class="sub" id="hud-fuel-text">FUEL 100%</div></div>
+  </div>
+</div>
+
+<div id="screen-title" class="screen">
+  <h1>ISLAND HOPPER</h1>
+  <h2>Fly the rings. Mind the fuel. Land it.</h2>
+  <p>A propeller plane, an island archipelago, and a chain of glowing rings.
+     Thread every ring in order — each one scores and refuels — then put the
+     plane down on the runway to finish the mission.</p>
+  <div class="missions">
+    <div><b>Mission 1 — ISLAND HOPPER:</b> 5 rings, then land</div>
+    <div><b>Mission 2 — REEF RUNNER:</b> 8 rings, tight turns, less fuel</div>
+    <div><b>Mission 3 — DAWN DELIVERY:</b> rings and land before the clock runs out</div>
+  </div>
+  <div class="keys"><b>↑ / W</b> climb &nbsp; <b>↓ / S</b> descend &nbsp; <b>← → / A D</b> bank &amp; turn &nbsp; <b>Shift</b> throttle up &nbsp; <b>Ctrl</b> throttle down &nbsp; <b>Space</b> boost &nbsp; <b>C</b> cockpit &nbsp; <b>P</b> pause &nbsp; <b>R</b> restart</div>
+  <div class="big">Press ENTER to fly</div>
+  <div id="title-best"></div>
+</div>
+
+<div id="screen-paused" class="screen hidden">
+  <h1>PAUSED</h1>
+  <p>The plane is holding its breath. Press P to keep flying, R to restart the mission.</p>
+</div>
+
+<div id="screen-over" class="screen hidden">
+  <h1>OUT OF LIVES</h1>
+  <h2 id="over-score">Score 0 — Best 0</h2>
+  <p>The archipelago wins this time. The rings are still out there.</p>
+  <div class="big">Press R to fly again</div>
+</div>
+
+<div id="screen-win" class="screen hidden">
+  <h1>MISSIONS COMPLETE</h1>
+  <h2 id="win-score">Final score 0 — Best 0</h2>
+  <p>Every ring threaded, every landing stuck. The islands are yours.</p>
+  <div class="big">Press R to fly again</div>
+</div>
+
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
